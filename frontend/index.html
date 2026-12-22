@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TaskFlow</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--navy:#14183a;--accent:#5b4ee5;--line:#e3e5f0}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:#f7f8fc;color:#1d2140}
+nav{position:fixed;inset:0 auto 0 0;width:230px;background:var(--navy);color:#fff;padding:24px 14px}
+nav h1{margin:0;font-size:22px;letter-spacing:.08em}nav p{margin:0 0 24px;font-size:12px;color:#aab}
+nav a{display:block;color:#cfd2ee;padding:10px 12px;border-radius:8px;text-decoration:none}nav a:hover,nav a.on{background:var(--accent);color:#fff}
+main{margin-left:230px;padding:28px}#menu{display:none}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 3px 12px #2a2f7010;overflow:auto;margin-bottom:16px}.grid .card{margin:0}
+.num{font-size:34px;font-weight:700}h2{margin-top:0}h3{margin:0 0 10px;font-size:16px}
+button,select,input,textarea{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:#fff}
+button{cursor:pointer}button:hover{filter:brightness(.94)}.main{background:var(--accent);color:#fff;border:0}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line)}
+.p{padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}.p5{background:#fde2e2;color:#a31616}.p4{background:#ffebd6;color:#9a4b00}.p3{background:#fff6c7;color:#755c00}.p2{background:#ddf3e4;color:#176436}.p1{background:#e8eaf2;color:#474d70}
+.queue{display:flex;gap:10px;overflow-x:auto;padding:4px}.node{min-width:140px;border:1px solid var(--line);border-radius:10px;padding:10px}.node.next{border:2px solid var(--accent);background:#f0eeff}
+section{display:none}section.on{display:block}dialog{border:0;border-radius:14px;width:min(440px,92vw)}dialog input,dialog textarea,dialog select{width:100%;margin-bottom:10px}
+#toast{position:fixed;right:20px;bottom:20px;background:var(--navy);color:#fff;padding:12px 18px;border-radius:10px;display:none}
+@media(max-width:760px){nav{position:static;width:auto;padding:14px}nav div{display:none}nav.open div{display:block}#menu{display:block;float:right}main{margin:0;padding:16px}}
+</style></head><body>
+<nav><button id="menu" onclick="this.parentNode.classList.toggle('open')">Menu</button><h1>TASKFLOW</h1><p>Smart Prioritization. Better Productivity.</p><div id="links"></div></nav>
+<main>
+<section id="dashboard"><h2>Dashboard</h2><p><button class="main" onclick="modal.showModal()">Add task</button> Algorithm: <b id="current"></b></p>
+<div class="grid" id="stats"></div><div class="grid"><div class="card"><h3>Priority distribution</h3><canvas id="pie"></canvas></div><div class="card"><h3>Next scheduled task</h3><div id="nextCard"></div></div></div>
+<div class="grid"><div class="card"><h3>Recent tasks</h3><div id="recent"></div></div><div class="card"><h3>Recent scheduling activity</h3><div id="activity"></div></div></div></section>
+<section id="tasks"><h2>My Tasks</h2><p><button class="main" onclick="modal.showModal()">Add task</button>
+<select id="fp" onchange="drawTasks()"><option value="">All priorities</option></select> <select id="fs" onchange="drawTasks()"><option value="">All statuses</option><option>Pending</option><option>Completed</option></select></p><div class="card" id="taskTable"></div></section>
+<section id="scheduler"><h2>Smart Scheduler</h2><p><select id="algo" onchange="setAlgo(this.value)"></select> <button class="main" onclick="execute()">Execute next task</button></p>
+<div class="card"><h3>Execution order (next is highlighted)</h3><div class="queue" id="queue"></div></div><div class="card"><h3>Internal storage layout</h3><div class="queue" id="layout"></div></div><div class="card"><h3>Execution history</h3><div id="history"></div></div></section>
+<section id="about"><h2>About Project</h2><div class="card"><p>TaskFlow is a DSA course project. A C++17 backend schedules tasks by priority (5 is highest), with first-in, first-out order for ties, using three independently written structures.</p><p>"Intelligent" means automatic priority-based scheduling. No AI or machine learning is used.</p></div></section>
+</main>
+<dialog id="modal"><h3>Add task</h3><input id="title" placeholder="Task title" maxlength="100"><textarea id="desc" placeholder="Description" maxlength="500"></textarea><select id="pri"></select><button class="main" onclick="addTask()">Add task</button> <button onclick="modal.close()">Cancel</button></dialog>
+<div id="toast" role="status"></div>
+<script>
+// Display and HTTP only: all scheduling happens in C++.
+const $=id=>document.getElementById(id), P=['','Very Low','Low','Medium','High','Critical'], A={unsorted:'Unsorted Queue Scan',list:'Sorted Linked List',heap:'Binary Max Heap'};
+const PAGES={dashboard:'Dashboard',tasks:'My Tasks',scheduler:'Smart Scheduler',about:'About Project'};
+let tasks=[],charts={};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const badge=p=>`<span class="p p${p}">${p} ${P[p]}</span>`;
+const table=(h,r)=>r.length?`<table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table>`:'Nothing here yet.';
+function toast(m){$('toast').textContent=m;$('toast').style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').style.display='none',3500)}
+async function api(url,method='GET',body){try{const r=await fetch('/api/'+url,{method,body:body&&JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error||'Request failed');return j}catch(e){toast(e.message);throw e}}
+function chart(id,type,labels,datasets,opts={}){if(!window.Chart)return;charts[id]?.destroy();charts[id]=new Chart($(id),{type,data:{labels,datasets},options:opts})}
+async function refresh(){
+ const [d,all,q]=await Promise.all([api('dashboard'),api('tasks'),api('scheduler/queue')]);tasks=all;
+ $('current').textContent=A[d.algorithm];$('algo').value=d.algorithm;
+ $('stats').innerHTML=[['Total tasks',d.total],['Pending',d.pending],['Completed',d.completed],['Critical pending',d.critical]].map(([k,v])=>`<div class="card">${k}<div class="num">${v}</div></div>`).join('');
+ chart('pie','doughnut',P.slice(1),[{data:d.distribution,backgroundColor:['#a5abc9','#4caf7a','#e5c33b','#f08c2e','#d94848']}]);
+ $('nextCard').innerHTML=d.next?`<p><b>${esc(d.next.title)}</b></p>${badge(d.next.priority)} arrival #${d.next.arrivalSequence}`:'No pending tasks. Add one to begin.';
+ $('recent').innerHTML=table(['Task','Priority'],tasks.slice(-5).reverse().map(t=>[esc(t.title),badge(t.priority)]));
+ const done=tasks.filter(t=>t.completedOrder).sort((a,b)=>b.completedOrder-a.completedOrder);
+ $('activity').innerHTML=table(['#','Executed task'],done.slice(0,5).map(t=>[t.completedOrder,esc(t.title)]));
+ $('history').innerHTML=table(['Order','Task','Priority','Arrival'],done.map(t=>[t.completedOrder,esc(t.title),badge(t.priority),t.arrivalSequence]));
+ const nodes=(list,mark)=>list.map((t,i)=>`<div class="node ${mark&&!i?'next':''}"><b>${esc(t.title)}</b><br>${badge(t.priority)}<br>arrival #${t.arrivalSequence}</div>`).join('')||'The queue is empty.';
+ $('queue').innerHTML=nodes(q.queue,true);$('layout').innerHTML=nodes(q.structure);drawTasks();
+}
+function drawTasks(){const p=$('fp').value,s=$('fs').value;
+ $('taskTable').innerHTML=table(['ID','Title','Priority','Arrival','Status',''],tasks.filter(t=>(!p||t.priority==p)&&(!s||t.status==s)).map(t=>[t.id,esc(t.title),badge(t.priority),t.arrivalSequence,t.status,`<button onclick="view(${t.id})">Details</button> ${t.status=='Pending'?`<button onclick="del(${t.id})">Delete</button>`:''}`]))}
+function view(id){const t=tasks.find(x=>x.id==id);alert(`#${t.id} ${t.title}\n\n${t.description||'No description'}\n\nPriority: ${P[t.priority]}\nArrival: ${t.arrivalSequence}\nStatus: ${t.status}`)}
+async function del(id){if(confirm('Delete this task?')){await api('tasks/'+id,'DELETE');toast('Task deleted');refresh()}}
+async function addTask(){if(!$('title').value.trim())return alert('Enter a task title.');await api('tasks','POST',{title:$('title').value.trim(),description:$('desc').value,priority:+$('pri').value});modal.close();$('title').value=$('desc').value='';toast('Task added');refresh()}
+async function setAlgo(a){await api('scheduler/algorithm','POST',{algorithm:a});toast('Using '+A[a]);refresh()}
+async function execute(){const t=await api('scheduler/execute','POST');toast('Executed: '+t.title);refresh()}
+function route(){const p=PAGES[location.hash.slice(1)]?location.hash.slice(1):'dashboard';document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id==p));
+ $('links').innerHTML=Object.entries(PAGES).map(([k,v])=>`<a href="#${k}" class="${k==p?'on':''}">${v}</a>`).join('');document.querySelector('nav').classList.remove('open');refresh()}
+for(let i=5;i;i--){$('pri').add(new Option(P[i],i));$('fp').add(new Option(P[i],i))}$('pri').value=3;
+for(const k in A)$('algo').add(new Option(A[k],k));
+onhashchange=route;route();
+</script></body></html>
